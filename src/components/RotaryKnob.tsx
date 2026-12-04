@@ -24,9 +24,9 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   onChange,
 }) => {
   const [dragging, setDragging] = useState(false);
-  const startYRef = useRef(0);
-  const startXRef = useRef(0);
-  const startValRef = useRef(value);
+  const centerRef = useRef({ x: 0, y: 0 });
+  const lastAngleRef = useRef<number | null>(null);
+  const accumValRef = useRef(value);
   const lastTapRef = useRef(0);
 
   const normalized = (value - min) / (max - min || 1);
@@ -49,23 +49,52 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
     }
     lastTapRef.current = now;
 
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    centerRef.current = { x: cx, y: cy };
+
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    lastAngleRef.current = Math.hypot(dx, dy) >= 5 ? Math.atan2(dy, dx) : null;
+    accumValRef.current = value;
     setDragging(true);
-    startYRef.current = e.clientY;
-    startXRef.current = e.clientX;
-    startValRef.current = value;
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
     e.preventDefault();
-    const deltaY = startYRef.current - e.clientY;
-    const deltaX = e.clientX - startXRef.current;
-    // Allow natural vertical or horizontal thumb drag on touchscreens
-    const combinedDelta = deltaY + deltaX * 0.45;
+
+    const dx = e.clientX - centerRef.current.x;
+    const dy = e.clientY - centerRef.current.y;
+    const dist = Math.hypot(dx, dy);
+
+    // Avoid erratic angle jumps right on the exact center pixel
+    if (dist < 6) return;
+
+    const currAngle = Math.atan2(dy, dx);
+    if (lastAngleRef.current === null) {
+      lastAngleRef.current = currAngle;
+      return;
+    }
+
+    let deltaAngle = currAngle - lastAngleRef.current;
+    if (deltaAngle > Math.PI) deltaAngle -= Math.PI * 2;
+    if (deltaAngle < -Math.PI) deltaAngle += Math.PI * 2;
+    lastAngleRef.current = currAngle;
+
+    // 270 degrees (1.5 * PI rad) clockwise rotation covers the full min..max sweep
+    const sweepRadians = Math.PI * 1.5;
     const range = max - min;
-    const next = clampAndSnap(startValRef.current + (combinedDelta / 120) * range);
-    if (next !== value) {
-      onChange(next);
+    const nextRaw = Math.max(
+      min,
+      Math.min(max, accumValRef.current + (deltaAngle / sweepRadians) * range)
+    );
+    accumValRef.current = nextRaw;
+
+    const snapped = clampAndSnap(nextRaw);
+    if (snapped !== value) {
+      onChange(snapped);
     }
   };
 
@@ -75,6 +104,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
       setDragging(false);
+      lastAngleRef.current = null;
     }
   };
 
@@ -114,8 +144,8 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
             onChange(clampAndSnap(value - inc));
           }
         }}
-        title={`${label}: ${displayText} (drag or scroll, double-tap to reset)`}
-        className={`relative w-14 h-14 sm:w-12 sm:h-12 rounded-full flex items-center justify-center cursor-ns-resize touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E24E2A] ${
+        title={`${label}: ${displayText} (rotate clockwise/counter-clockwise, double-tap to reset)`}
+        className={`relative w-14 h-14 sm:w-12 sm:h-12 rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E24E2A] ${
           dragging ? 'scale-105' : ''
         } transition-transform`}
       >

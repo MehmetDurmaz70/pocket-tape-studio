@@ -77,39 +77,39 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
   const chordNames = SCALES[scale].chordNames;
 
   return (
-    <div className="recessed-panel rounded-lg p-3 border border-[#cbc5bb]">
-      {/* Header row */}
-      <div className="flex items-center justify-between gap-3 mb-2.5">
+    <div className="recessed-panel rounded-lg p-2.5 sm:p-3 border border-[#cbc5bb]">
+      {/* Top bar: title + mobile tap-mode toggle */}
+      <div className="flex flex-col md:flex-row md:items-center gap-2 md:gap-3 mb-2">
         <div className="flex items-center justify-between md:w-[126px] shrink-0 gap-2">
           <span className="silkscreen">4-TRACK SEQ</span>
           <span className="hidden md:inline font-mono-tech text-[9px] text-[#7c766d]">
             LVL
           </span>
+
+          {/* Mobile helper toggle for cycling chords / open hi-hats without right-click */}
+          <button
+            type="button"
+            onClick={() => setCycleTapMode((prev) => !prev)}
+            className={`md:hidden hw-btn px-2 py-0.5 rounded text-[9px] font-mono-tech font-semibold border cursor-pointer ${
+              cycleTapMode
+                ? 'bg-[#2b2a28] text-[#f3efe8] border-[#181716] hw-btn-pressed'
+                : 'bg-[#ebe7df] text-[#4e4a44] border-[#c4beb3]'
+            }`}
+          >
+            {cycleTapMode ? 'TAP: CHORD / OPEN' : 'TAP: ON / OFF'}
+          </button>
         </div>
 
-        {/* Mobile helper toggle for cycling chords / open hi-hats without right-click */}
-        <button
-          type="button"
-          onClick={() => setCycleTapMode((prev) => !prev)}
-          className={`md:hidden hw-btn px-2 py-1 rounded text-[9px] font-mono-tech font-semibold border cursor-pointer ${
-            cycleTapMode
-              ? 'bg-[#2b2a28] text-[#f3efe8] border-[#181716] hw-btn-pressed'
-              : 'bg-[#ebe7df] text-[#4e4a44] border-[#c4beb3]'
-          }`}
-        >
-          {cycleTapMode ? 'TAP: CHORD / OPEN' : 'TAP: ON / OFF'}
-        </button>
-
-        {/* Desktop 16-step LED bar */}
-        <div className="hidden md:grid grid-cols-16 gap-1 flex-1">
+        {/* 1-to-16 LED & step number bar (visible on both mobile and desktop!) */}
+        <div className="grid grid-cols-16 gap-[2px] sm:gap-1 flex-1">
           {Array.from({ length: 16 }, (_, step) => {
             const isBeatStart = step % 4 === 0;
             const isCurrent = step === currentStep;
             return (
               <div
                 key={step}
-                className={`flex flex-col items-center gap-1 ${
-                  step > 0 && isBeatStart ? 'ml-0.5' : ''
+                className={`flex flex-col items-center gap-0.5 sm:gap-1 ${
+                  step > 0 && isBeatStart ? 'ml-[1px] sm:ml-0.5' : ''
                 }`}
               >
                 <span
@@ -121,7 +121,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                       : 'bg-[#bab4a9]'
                   }`}
                 />
-                <span className="font-mono-tech text-[8px] text-[#7a746b] tabular-nums">
+                <span className="font-mono-tech text-[7px] sm:text-[8px] text-[#7a746b] tabular-nums leading-none">
                   {step + 1}
                 </span>
               </div>
@@ -131,13 +131,13 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
       </div>
 
       {/* Track rows */}
-      <div className="flex flex-col gap-3 md:gap-2">
+      <div className="flex flex-col gap-2.5 md:gap-2">
         {TRACK_META.map((track) => {
           const isMuted = mutes[track.id];
           return (
             <div
               key={track.id}
-              className="flex flex-col md:flex-row md:items-center gap-1.5 md:gap-3"
+              className="flex flex-col md:flex-row md:items-center gap-1 md:gap-3"
             >
               {/* Track controls */}
               <div
@@ -148,7 +148,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                   <button
                     type="button"
                     onClick={() => onToggleMute(track.id)}
-                    className={`w-7 h-7 md:w-6 md:h-6 rounded text-[10px] md:text-[9px] font-mono-tech font-semibold border cursor-pointer transition-colors ${
+                    className={`w-6 h-6 rounded text-[9px] font-mono-tech font-semibold border cursor-pointer transition-colors ${
                       isMuted
                         ? 'bg-[#2b2a28] text-[#E24E2A] border-[#181716]'
                         : 'bg-[#eae6df] text-[#4e4a44] border-[#c2bcb2] hover:bg-[#e1dcd3]'
@@ -159,7 +159,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                   </button>
 
                   <span
-                    className={`font-mono-tech text-[11px] md:text-[10px] font-semibold w-12 md:w-10 tracking-wider ${
+                    className={`font-mono-tech text-[10px] font-semibold w-10 tracking-wider ${
                       isMuted ? 'text-[#9a948a] line-through' : 'text-[#2b2a28]'
                     }`}
                   >
@@ -179,8 +179,8 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                 />
               </div>
 
-              {/* 16 Step Pads (8x2 grid on mobile for easy thumb tapping, 16x1 on desktop) */}
-              <div className="grid grid-cols-8 md:grid-cols-16 gap-1.5 md:gap-1 flex-1">
+              {/* 16 Step Pads in a single 1..16 row on all screen sizes */}
+              <div className="grid grid-cols-16 gap-[2px] sm:gap-1 flex-1">
                 {pattern[track.id].map((val, step) => {
                   const isBeatStart = step % 4 === 0;
                   const isActive = val > 0;
@@ -211,8 +211,8 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                         onToggleStep(track.id, step, true);
                       }}
                       title={tooltip}
-                      className={`step-pad h-9 md:h-8 rounded-[4px] border font-mono-tech text-[10px] font-semibold flex items-center justify-center cursor-pointer ${
-                        step > 0 && isBeatStart ? 'md:ml-0.5' : ''
+                      className={`step-pad h-8 rounded-[3px] sm:rounded-[4px] border font-mono-tech text-[8px] sm:text-[10px] font-semibold flex items-center justify-center cursor-pointer px-0 ${
+                        step > 0 && isBeatStart ? 'ml-[1px] sm:ml-0.5' : ''
                       } ${
                         isActive
                           ? `${track.activeBg} ${track.activeBorder} ${track.textColor} ${
@@ -223,7 +223,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                           : 'bg-[#f1ede6] border-[#cbc5bb] text-transparent hover:bg-[#e5e0d7]'
                       } ${
                         isCurrent
-                          ? 'ring-2 ring-[#E24E2A]/85 ring-offset-1 ring-offset-[#dcd7ce]'
+                          ? 'ring-1 sm:ring-2 ring-[#E24E2A]/90 ring-offset-1 ring-offset-[#dcd7ce]'
                           : ''
                       }`}
                     >

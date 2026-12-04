@@ -199,12 +199,13 @@ export class TapeAudioEngine {
     }
 
     if (this.dustGain) {
-      const activeDust = this.isPlaying ? fx.dust * 0.34 : fx.dust * 0.16;
-      this.dustGain.gain.setTargetAtTime(activeDust, now, 0.08);
+      const activeDust = this.isPlaying ? fx.dust * 0.34 : 0;
+      this.dustGain.gain.setTargetAtTime(activeDust, now, 0.06);
     }
 
     if (this.rainGain) {
-      this.rainGain.gain.setTargetAtTime(fx.rain * 0.42, now, 0.08);
+      const activeRain = this.isPlaying ? fx.rain * 0.42 : 0;
+      this.rainGain.gain.setTargetAtTime(activeRain, now, 0.06);
     }
 
     if (this.masterGain) {
