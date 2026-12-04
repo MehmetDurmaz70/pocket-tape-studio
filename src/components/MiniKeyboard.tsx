@@ -63,7 +63,10 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
         </span>
       </div>
 
-      <div className="relative h-[68px] select-none">
+      <div
+        className="relative h-[82px] sm:h-[68px] select-none touch-none"
+        onContextMenu={(e) => e.preventDefault()}
+      >
         {/* White keys */}
         <div className="grid grid-cols-8 gap-1.5 h-full">
           {whiteKeys.map((k) => {
@@ -73,8 +76,11 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
               <button
                 key={k.index}
                 type="button"
-                onPointerDown={() => onNotePress(midi)}
-                className={`hw-btn rounded-b-md rounded-t-[3px] border flex flex-col justify-end items-center pb-1.5 cursor-pointer ${
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  onNotePress(midi);
+                }}
+                className={`hw-btn touch-none rounded-b-md rounded-t-[3px] border flex flex-col justify-end items-center pb-1.5 cursor-pointer ${
                   isPressed
                     ? 'bg-[#e6dfd3] border-[#a8a196] hw-btn-pressed'
                     : 'bg-[#f8f5ef] hover:bg-[#f2eee7] border-[#c4beb3]'
@@ -89,7 +95,7 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
         </div>
 
         {/* Black keys */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[40px]">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[48px] sm:h-[40px]">
           {blackKeys.map((k) => {
             const midi = midis[k.index];
             const isPressed = activeNotes.has(midi);
@@ -99,11 +105,12 @@ export const MiniKeyboard: React.FC<MiniKeyboardProps> = ({
                 key={k.index}
                 type="button"
                 onPointerDown={(e) => {
+                  e.preventDefault();
                   e.stopPropagation();
                   onNotePress(midi);
                 }}
-                style={{ left: `calc(${leftPercent}% - 4.2%)`, width: '8.4%' }}
-                className={`pointer-events-auto absolute top-0 h-full hw-btn rounded-b-md rounded-t-[2px] border flex flex-col justify-end items-center pb-1 cursor-pointer ${
+                style={{ left: `calc(${leftPercent}% - 4.4%)`, width: '8.8%' }}
+                className={`pointer-events-auto absolute top-0 h-full hw-btn touch-none rounded-b-md rounded-t-[2px] border flex flex-col justify-end items-center pb-1 cursor-pointer ${
                   isPressed
                     ? 'bg-[#E24E2A] border-[#b4391b] text-white hw-btn-pressed'
                     : 'bg-[#2a2927] hover:bg-[#383633] border-[#151413] text-[#c7c1b8]'

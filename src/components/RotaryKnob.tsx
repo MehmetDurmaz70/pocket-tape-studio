@@ -25,7 +25,9 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
 }) => {
   const [dragging, setDragging] = useState(false);
   const startYRef = useRef(0);
+  const startXRef = useRef(0);
   const startValRef = useRef(value);
+  const lastTapRef = useRef(0);
 
   const normalized = (value - min) / (max - min || 1);
   const angle = -135 + normalized * 270;
@@ -36,17 +38,32 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
+
+    const now = Date.now();
+    if (defaultValue !== undefined && now - lastTapRef.current < 280) {
+      onChange(defaultValue);
+      lastTapRef.current = 0;
+      return;
+    }
+    lastTapRef.current = now;
+
     setDragging(true);
     startYRef.current = e.clientY;
+    startXRef.current = e.clientX;
     startValRef.current = value;
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
+    e.preventDefault();
     const deltaY = startYRef.current - e.clientY;
+    const deltaX = e.clientX - startXRef.current;
+    // Allow natural vertical or horizontal thumb drag on touchscreens
+    const combinedDelta = deltaY + deltaX * 0.45;
     const range = max - min;
-    const next = clampAndSnap(startValRef.current + (deltaY / 130) * range);
+    const next = clampAndSnap(startValRef.current + (combinedDelta / 120) * range);
     if (next !== value) {
       onChange(next);
     }
@@ -54,7 +71,9 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (dragging) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
       setDragging(false);
     }
   };
@@ -66,18 +85,12 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
     onChange(clampAndSnap(value + direction * increment));
   };
 
-  const handleDoubleClick = () => {
-    if (defaultValue !== undefined) {
-      onChange(defaultValue);
-    }
-  };
-
   const displayText = formatValue
     ? formatValue(value)
     : `${Math.round(normalized * 100)}%`;
 
   return (
-    <div className="flex flex-col items-center gap-1.5 select-none">
+    <div className="flex flex-col items-center gap-1 select-none">
       <div
         role="slider"
         tabIndex={0}
@@ -88,8 +101,9 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         onWheel={handleWheel}
-        onDoubleClick={handleDoubleClick}
+        onContextMenu={(e) => e.preventDefault()}
         onKeyDown={(e) => {
           const inc = (max - min) / 20;
           if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
@@ -100,8 +114,10 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
             onChange(clampAndSnap(value - inc));
           }
         }}
-        title={`${label}: ${displayText} (drag or scroll, double-click to reset)`}
-        className="relative w-12 h-12 rounded-full flex items-center justify-center cursor-ns-resize focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E24E2A]"
+        title={`${label}: ${displayText} (drag or scroll, double-tap to reset)`}
+        className={`relative w-14 h-14 sm:w-12 sm:h-12 rounded-full flex items-center justify-center cursor-ns-resize touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E24E2A] ${
+          dragging ? 'scale-105' : ''
+        } transition-transform`}
       >
         {/* Outer dial ticks */}
         <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 48 48">
@@ -110,7 +126,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
             cy="24"
             r="21"
             fill="none"
-            stroke="#c5bfb5"
+            stroke={dragging ? accentColor : '#c5bfb5'}
             strokeWidth="1.5"
             strokeDasharray="2 4"
           />
@@ -118,7 +134,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
 
         {/* Physical knob body */}
         <div
-          className="relative w-9 h-9 rounded-full shadow-md border border-[#b5afa4]"
+          className="relative w-10 h-10 sm:w-9 sm:h-9 rounded-full shadow-md border border-[#b5afa4]"
           style={{
             background: 'radial-gradient(circle at 32% 28%, #f7f4ef 0%, #dad5cc 70%, #c6c0b6 100%)',
             boxShadow: dragging

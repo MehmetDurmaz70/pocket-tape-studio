@@ -56,6 +56,7 @@ export const CassetteDeck: React.FC<CassetteDeckProps> = ({
 
   const holdProps = (key: keyof PerformanceFxState) => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       onPerfFxChange(key, true);
     },
@@ -66,6 +67,7 @@ export const CassetteDeck: React.FC<CassetteDeckProps> = ({
       onPerfFxChange(key, false);
     },
     onPointerCancel: () => onPerfFxChange(key, false),
+    onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => e.preventDefault(),
   });
 
   return (
@@ -166,39 +168,39 @@ export const CassetteDeck: React.FC<CassetteDeckProps> = ({
           type="button"
           {...holdProps('tapeStop')}
           title="Hold for cassette motor brake effect"
-          className={`col-span-4 hw-btn rounded-md py-1.5 px-2 font-mono-tech text-[10px] font-semibold tracking-wider cursor-pointer border ${
+          className={`col-span-4 hw-btn touch-none rounded-md py-2 sm:py-1.5 px-1.5 sm:px-2 font-mono-tech text-[9px] sm:text-[10px] font-semibold tracking-wider cursor-pointer border ${
             perfFx.tapeStop
               ? 'bg-[#E24E2A] text-white border-[#b93b1d] hw-btn-pressed'
               : 'bg-[#343230] text-[#e7e2da] border-[#21201e] hover:bg-[#3f3d3a]'
           }`}
         >
-          HOLD: TAPE STOP
+          TAPE STOP
         </button>
 
         <button
           type="button"
           {...holdProps('radio')}
           title="Hold for AM radio bandpass filter"
-          className={`col-span-4 hw-btn rounded-md py-1.5 px-2 font-mono-tech text-[10px] font-semibold tracking-wider cursor-pointer border ${
+          className={`col-span-4 hw-btn touch-none rounded-md py-2 sm:py-1.5 px-1.5 sm:px-2 font-mono-tech text-[9px] sm:text-[10px] font-semibold tracking-wider cursor-pointer border ${
             perfFx.radio
               ? 'bg-[#D49A2A] text-[#1d1c1a] border-[#ae7c1d] hw-btn-pressed'
               : 'bg-[#343230] text-[#e7e2da] border-[#21201e] hover:bg-[#3f3d3a]'
           }`}
         >
-          HOLD: RADIO
+          AM RADIO
         </button>
 
         <button
           type="button"
           {...holdProps('stutter')}
           title="Hold for 1/32 beat repeat glitch"
-          className={`col-span-4 hw-btn rounded-md py-1.5 px-2 font-mono-tech text-[10px] font-semibold tracking-wider cursor-pointer border ${
+          className={`col-span-4 hw-btn touch-none rounded-md py-2 sm:py-1.5 px-1.5 sm:px-2 font-mono-tech text-[9px] sm:text-[10px] font-semibold tracking-wider cursor-pointer border ${
             perfFx.stutter
               ? 'bg-[#3D6B82] text-white border-[#2e5264] hw-btn-pressed'
               : 'bg-[#343230] text-[#e7e2da] border-[#21201e] hover:bg-[#3f3d3a]'
           }`}
         >
-          HOLD: STUTTER
+          STUTTER
         </button>
       </div>
     </div>
