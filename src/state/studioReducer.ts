@@ -1,10 +1,14 @@
-import { PRESET_TAPES, generateMusicalPattern } from '../data/presets';
+import { PRESET_TAPES, generateMusicalGroove } from '../data/presets';
+import { SCALES } from '../data/scales';
 import type {
   MasterFxParams,
   PatternGrid,
+  PerfFxKey,
   PerformanceFxState,
+  RecordedNote,
   ScaleId,
   StudioState,
+  SynthVoiceId,
   TapeSnapshot,
   TrackId,
 } from '../types/studio';
@@ -31,6 +35,24 @@ export function persistSavedTapes(tapes: TapeSnapshot[]): void {
   }
 }
 
+function normalizeMelody(raw: unknown, fallbackVoice: SynthVoiceId): RecordedNote[][] {
+  if (!Array.isArray(raw) || raw.length !== 16) {
+    return Array.from({ length: 16 }, () => []);
+  }
+  return raw.map((cell) => {
+    if (Array.isArray(cell)) {
+      return cell
+        .filter((n): n is RecordedNote => n && typeof n.midi === 'number' && typeof n.voice === 'string')
+        .map((n) => ({ midi: n.midi, voice: n.voice }));
+    }
+    // Backward compatibility with old single-MIDI format
+    if (typeof cell === 'number') {
+      return [{ midi: cell, voice: fallbackVoice }];
+    }
+    return [];
+  });
+}
+
 export function encodeTapeCode(tape: TapeSnapshot): string {
   const payload = {
     n: tape.name,
@@ -38,6 +60,11 @@ export function encodeTapeCode(tape: TapeSnapshot): string {
     s: tape.swing,
     k: tape.scale,
     p: tape.pattern,
+    m: tape.melody,
+    fx: tape.fxSteps,
+    v: tape.synthVoice,
+    sl: tape.synthLevel,
+    sb: tape.subBass,
     l: tape.levels,
     f: tape.fx,
   };
@@ -52,6 +79,7 @@ export function decodeTapeCode(code: string): TapeSnapshot | null {
     const p = JSON.parse(json);
     if (!p || !p.p || !Array.isArray(p.p.kick)) return null;
 
+    const voice: SynthVoiceId = p.v || 'rhodes';
     return {
       id: `import-${Date.now()}`,
       name: typeof p.n === 'string' ? p.n.slice(0, 22) : 'IMPORTED TAPE',
@@ -59,6 +87,11 @@ export function decodeTapeCode(code: string): TapeSnapshot | null {
       swing: typeof p.s === 'number' ? Math.max(0, Math.min(0.5, p.s)) : 0.18,
       scale: p.k || 'lofi-minor',
       pattern: p.p,
+      melody: normalizeMelody(p.m, voice),
+      fxSteps: Array.isArray(p.fx) && p.fx.length === 16 ? p.fx : Array(16).fill(null),
+      synthVoice: voice,
+      synthLevel: typeof p.sl === 'number' ? Math.max(0, Math.min(1, p.sl)) : 0.85,
+      subBass: typeof p.sb === 'boolean' ? p.sb : true,
       levels: p.l || { kick: 0.9, snare: 0.82, hat: 0.65, keys: 0.85 },
       mutes: { kick: false, snare: false, hat: false, keys: false },
       fx: p.f || { warmth: 0.32, wobble: 0.28, dust: 0.25, rain: 0.1, volume: 0.82 },
@@ -78,9 +111,17 @@ function clonePattern(pattern: PatternGrid): PatternGrid {
 }
 
 function cloneTape(tape: TapeSnapshot): TapeSnapshot {
+  const voice: SynthVoiceId = tape.synthVoice || 'rhodes';
   return {
     ...tape,
     pattern: clonePattern(tape.pattern),
+    melody: normalizeMelody(tape.melody, voice),
+    fxSteps: Array.isArray(tape.fxSteps) && tape.fxSteps.length === 16
+      ? [...tape.fxSteps]
+      : Array(16).fill(null),
+    synthVoice: voice,
+    synthLevel: typeof tape.synthLevel === 'number' ? tape.synthLevel : 0.85,
+    subBass: typeof tape.subBass === 'boolean' ? tape.subBass : true,
     levels: { ...tape.levels },
     mutes: { ...tape.mutes },
     fx: { ...tape.fx },
@@ -92,6 +133,8 @@ export function createInitialStudioState(): StudioState {
   return {
     tape: starter,
     isPlaying: false,
+    isRecording: false,
+    octaveShift: 0,
     currentStep: -1,
     activePresetId: starter.id,
     savedTapes: loadSavedTapes(),
@@ -100,7 +143,7 @@ export function createInitialStudioState(): StudioState {
       radio: false,
       stutter: false,
     },
-    statusMessage: 'READY // PRESS SPACE OR PLAY',
+    statusMessage: 'READY // PRESS PLAY',
     history: [],
   };
 }
@@ -123,7 +166,14 @@ export type StudioAction =
   | { type: 'UNDO' }
   | { type: 'SAVE_CURRENT_TAPE' }
   | { type: 'DELETE_SAVED_TAPE'; id: string }
-  | { type: 'SET_STATUS'; message: string };
+  | { type: 'SET_STATUS'; message: string }
+  | { type: 'TOGGLE_RECORDING' }
+  | { type: 'RECORD_MELODY_NOTE'; midi: number }
+  | { type: 'CLEAR_MELODY' }
+  | { type: 'SET_SYNTH_VOICE'; voice: SynthVoiceId }
+  | { type: 'SET_SYNTH_LEVEL'; level: number }
+  | { type: 'TOGGLE_SUB_BASS' }
+  | { type: 'SHIFT_OCTAVE'; delta: number };
 
 export function studioReducer(state: StudioState, action: StudioAction): StudioState {
   switch (action.type) {
@@ -135,11 +185,28 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         statusMessage: action.isPlaying ? `PLAYING // ${state.tape.name}` : 'STOPPED',
       };
 
-    case 'SET_STEP':
+    case 'SET_STEP': {
+      let nextTape = state.tape;
+      if (state.isRecording && state.isPlaying && action.step >= 0) {
+        const activeFx: PerfFxKey | null = state.perfFx.tapeStop
+          ? 'tapeStop'
+          : state.perfFx.stutter
+          ? 'stutter'
+          : state.perfFx.radio
+          ? 'radio'
+          : null;
+        if (activeFx) {
+          const nextFxSteps = [...state.tape.fxSteps];
+          nextFxSteps[action.step] = activeFx;
+          nextTape = { ...state.tape, fxSteps: nextFxSteps };
+        }
+      }
       return {
         ...state,
+        tape: nextTape,
         currentStep: action.step,
       };
+    }
 
     case 'TOGGLE_STEP': {
       const { track, step, cycleMode } = action;
@@ -156,7 +223,8 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         } else {
           nextPattern.keys[step] = 0;
         }
-      } else if (track === 'hat' && cycleMode) {
+      } else if (track === 'hat') {
+        // 3-state tap: empty -> closed (•) -> open (○) -> empty
         nextPattern.hat[step] = (currentVal + 1) % 3;
       } else {
         nextPattern[track][step] = currentVal > 0 ? 0 : 1;
@@ -184,12 +252,27 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         statusMessage: `SWING ${Math.round(action.swing * 200)}%`,
       };
 
-    case 'SET_SCALE':
+    case 'SET_SCALE': {
+      const oldRoot = SCALES[state.tape.scale].rootMidi;
+      const newRoot = SCALES[action.scale].rootMidi;
+      let delta = newRoot - oldRoot;
+      if (delta > 6) delta -= 12;
+      if (delta < -6) delta += 12;
+
+      const transposedMelody = state.tape.melody.map((cell) =>
+        cell.map((n) => ({ ...n, midi: n.midi + delta }))
+      );
+
       return {
         ...state,
-        tape: { ...state.tape, scale: action.scale },
-        statusMessage: `SCALE // ${action.scale.toUpperCase()}`,
+        tape: {
+          ...state.tape,
+          scale: action.scale,
+          melody: transposedMelody,
+        },
+        statusMessage: `KEY // ${SCALES[action.scale].shortName} (${SCALES[action.scale].name.toUpperCase()})`,
       };
+    }
 
     case 'SET_TAPE_NAME':
       return {
@@ -229,14 +312,22 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         statusMessage: `${action.key.toUpperCase()} ${Math.round(action.value * 100)}%`,
       };
 
-    case 'SET_PERF_FX':
+    case 'SET_PERF_FX': {
+      let nextTape = state.tape;
+      if (action.active && state.isRecording && state.isPlaying && state.currentStep >= 0) {
+        const nextFxSteps = [...state.tape.fxSteps];
+        nextFxSteps[state.currentStep] = action.key;
+        nextTape = { ...state.tape, fxSteps: nextFxSteps };
+      }
       return {
         ...state,
+        tape: nextTape,
         perfFx: { ...state.perfFx, [action.key]: action.active },
         statusMessage: action.active
-          ? `FX ENGAGED // ${action.key.toUpperCase()}`
+          ? `${state.isRecording ? 'REC FX' : 'FX'} // ${action.key.toUpperCase()}`
           : `PLAYING // ${state.tape.name}`,
       };
+    }
 
     case 'LOAD_TAPE':
       return {
@@ -247,16 +338,24 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         statusMessage: action.message || `LOADED // ${action.tape.name}`,
       };
 
-    case 'GENERATE_PATTERN':
+    case 'GENERATE_PATTERN': {
+      const groove = generateMusicalGroove();
       return {
         ...state,
         tape: {
           ...state.tape,
-          pattern: generateMusicalPattern(),
+          bpm: groove.bpm,
+          swing: groove.swing,
+          scale: groove.scale,
+          synthVoice: groove.synthVoice,
+          pattern: groove.pattern,
+          melody: groove.melody,
+          fxSteps: Array(16).fill(null),
         },
         history: [...state.history.slice(-19), clonePattern(state.tape.pattern)],
-        statusMessage: 'GENERATED NEW GROOVE',
+        statusMessage: `GEN // ${groove.genreLabel} (${groove.bpm} BPM)`,
       };
+    }
 
     case 'CLEAR_PATTERN':
       return {
@@ -322,6 +421,73 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         ...state,
         statusMessage: action.message,
       };
+
+    case 'TOGGLE_RECORDING': {
+      const nextRec = !state.isRecording;
+      return {
+        ...state,
+        isRecording: nextRec,
+        statusMessage: nextRec ? 'REC ARMED // PLAY SYNTH' : 'REC OFF',
+      };
+    }
+
+    case 'RECORD_MELODY_NOTE': {
+      if (!state.isRecording || !state.isPlaying || state.currentStep < 0) return state;
+      const voice = state.tape.synthVoice;
+      const nextMelody = state.tape.melody.map((cell, idx) => {
+        if (idx !== state.currentStep) return cell;
+        // Overdub by voice: keep other recorded voices on this step, replace same voice
+        const otherVoices = cell.filter((n) => n.voice !== voice);
+        return [...otherVoices, { midi: action.midi, voice }];
+      });
+      return {
+        ...state,
+        tape: { ...state.tape, melody: nextMelody },
+      };
+    }
+
+    case 'CLEAR_MELODY':
+      return {
+        ...state,
+        tape: {
+          ...state.tape,
+          melody: Array.from({ length: 16 }, () => []),
+          fxSteps: Array(16).fill(null),
+        },
+        statusMessage: 'CLEARED REC (MELODY + FX)',
+      };
+
+    case 'SET_SYNTH_VOICE':
+      return {
+        ...state,
+        tape: { ...state.tape, synthVoice: action.voice },
+        statusMessage: `SYNTH // ${action.voice.toUpperCase()}`,
+      };
+
+    case 'SET_SYNTH_LEVEL':
+      return {
+        ...state,
+        tape: { ...state.tape, synthLevel: Math.max(0, Math.min(1, action.level)) },
+        statusMessage: `SYNTH LVL ${Math.round(action.level * 100)}%`,
+      };
+
+    case 'TOGGLE_SUB_BASS': {
+      const nextBass = !state.tape.subBass;
+      return {
+        ...state,
+        tape: { ...state.tape, subBass: nextBass },
+        statusMessage: `SUB BASS ${nextBass ? 'ON' : 'OFF'}`,
+      };
+    }
+
+    case 'SHIFT_OCTAVE': {
+      const nextOct = Math.max(-2, Math.min(2, state.octaveShift + action.delta));
+      return {
+        ...state,
+        octaveShift: nextOct,
+        statusMessage: `OCTAVE ${nextOct >= 0 ? `+${nextOct}` : nextOct}`,
+      };
+    }
 
     default:
       return state;

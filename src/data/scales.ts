@@ -8,7 +8,7 @@ export const SCALES: Record<ScaleId, ScaleDefinition> = {
     rootMidi: 62,
     chords: [
       [50, 57, 60, 64, 65], // Dm9
-      [55, 59, 62, 65, 69], // G13-ish
+      [55, 59, 62, 65, 69], // G9
       [48, 55, 59, 62, 64], // Cmaj9
       [45, 52, 55, 59, 60], // Am9
     ],
@@ -57,6 +57,62 @@ export const SCALES: Record<ScaleId, ScaleDefinition> = {
     chordNames: ['Dmaj9', 'E9', 'C#m9', 'F#m9'],
     keyboardMidis: [61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73],
   },
+  'dark-phonk': {
+    id: 'dark-phonk',
+    name: 'Dark Minor',
+    shortName: 'C MIN9',
+    rootMidi: 60,
+    chords: [
+      [48, 55, 58, 62, 63], // Cm9
+      [44, 51, 55, 58, 60], // Abmaj9
+      [46, 53, 56, 60, 62], // Bb9
+      [43, 50, 53, 56, 59], // G7b9
+    ],
+    chordNames: ['Cm9', 'Abmaj9', 'Bb9', 'G7b9'],
+    keyboardMidis: [60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72],
+  },
+  'bossa-nova': {
+    id: 'bossa-nova',
+    name: 'Bossa Nova',
+    shortName: 'G MAJ7',
+    rootMidi: 67,
+    chords: [
+      [55, 59, 62, 66, 69], // Gmaj9
+      [52, 55, 59, 62, 64], // Em7
+      [45, 52, 55, 59, 60], // Am9
+      [50, 54, 57, 60, 64], // D9
+    ],
+    chordNames: ['Gmaj9', 'Em7', 'Am9', 'D9'],
+    keyboardMidis: [67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79],
+  },
+  'dreamy-tape': {
+    id: 'dreamy-tape',
+    name: 'Dreamy Tape',
+    shortName: 'E MIN11',
+    rootMidi: 64,
+    chords: [
+      [52, 59, 62, 66, 69], // Em11
+      [48, 55, 59, 62, 64], // Cmaj9
+      [55, 59, 62, 66, 69], // Gmaj9
+      [50, 57, 61, 64, 66], // Dmaj9
+    ],
+    chordNames: ['Em11', 'Cmaj9', 'Gmaj9', 'Dmaj9'],
+    keyboardMidis: [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76],
+  },
+  'warm-soul': {
+    id: 'warm-soul',
+    name: 'Warm Soul',
+    shortName: 'Bb MAJ9',
+    rootMidi: 70,
+    chords: [
+      [46, 53, 57, 60, 62], // Bbmaj9
+      [55, 58, 62, 65, 69], // Gm9
+      [48, 55, 58, 62, 63], // Cm9
+      [53, 57, 60, 63, 67], // F9
+    ],
+    chordNames: ['Bbmaj9', 'Gm9', 'Cm9', 'F9'],
+    keyboardMidis: [58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70],
+  },
 };
 
 export const SCALE_LIST: ScaleDefinition[] = [
@@ -64,6 +120,10 @@ export const SCALE_LIST: ScaleDefinition[] = [
   SCALES['neo-soul'],
   SCALES['midnight-jazz'],
   SCALES['city-pop'],
+  SCALES['dark-phonk'],
+  SCALES['bossa-nova'],
+  SCALES['dreamy-tape'],
+  SCALES['warm-soul'],
 ];
 
 export function midiToFreq(midi: number): number {

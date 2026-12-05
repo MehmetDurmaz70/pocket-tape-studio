@@ -88,11 +88,11 @@ export const OledScreen: React.FC<OledScreenProps> = ({
   const stepLabel = currentStep >= 0 ? String(currentStep + 1).padStart(2, '0') : '--';
 
   return (
-    <div className="oled-screen rounded-lg p-3 border border-[#2e312d] flex flex-col justify-between gap-2 min-h-[154px]">
+    <div className="oled-screen rounded-lg p-2 sm:p-2.5 border border-[#2e312d] flex flex-col justify-between gap-1.5 h-full">
       {/* Top OLED telemetry bar */}
-      <div className="flex items-center justify-between gap-2 font-mono-tech text-[11px] text-[#9be4b4]">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5">
+      <div className="flex items-center justify-between gap-1.5 font-mono-tech text-[10px] text-[#9be4b4]">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
                 isPlaying ? 'bg-[#E24E2A] shadow-[0_0_6px_#E24E2A]' : 'bg-[#425247]'
@@ -107,22 +107,24 @@ export const OledScreen: React.FC<OledScreenProps> = ({
         <button
           type="button"
           onClick={onCycleScale}
-          title="Click to cycle musical chord scale"
-          className="px-1.5 py-0.5 rounded bg-[#1d2620] hover:bg-[#27342b] text-[#e6c478] border border-[#2f3d34] transition-colors cursor-pointer text-[10px] tracking-wider"
+          title={`${scaleInfo.name} — Click to switch chord key (8 keys)`}
+          className="px-2 py-0.5 rounded bg-[#2a2417] hover:bg-[#3c321e] active:scale-95 text-[#f5cb6e] border border-[#d49a2a]/60 shadow-[0_0_8px_rgba(212,154,42,0.18)] transition-all cursor-pointer text-[9px] font-semibold tracking-wider flex items-center gap-1"
         >
-          KEY: {scaleInfo.shortName}
+          <span className="text-[#b89143]">KEY</span>
+          <span>{scaleInfo.shortName}</span>
+          <span className="text-[8px] opacity-80">▾</span>
         </button>
       </div>
 
       {/* Live Oscilloscope Canvas */}
-      <div className="relative rounded bg-[#0c0f0d] border border-[#1f2922] overflow-hidden h-[66px]">
+      <div className="relative rounded bg-[#0c0f0d] border border-[#1f2922] overflow-hidden h-[34px] lg:h-[96px]">
         <canvas
           ref={canvasRef}
-          width={360}
-          height={66}
+          width={320}
+          height={96}
           className="w-full h-full block"
         />
-        <div className="absolute top-1 right-1.5 flex items-center gap-1 font-mono-tech text-[9px]">
+        <div className="absolute top-1 right-1.5 flex items-center gap-1 font-mono-tech text-[8px]">
           {perfFx.tapeStop && (
             <span className="px-1 rounded bg-[#E24E2A]/25 text-[#ff8668] border border-[#E24E2A]/40">
               STOP
@@ -130,7 +132,7 @@ export const OledScreen: React.FC<OledScreenProps> = ({
           )}
           {perfFx.radio && (
             <span className="px-1 rounded bg-[#D49A2A]/25 text-[#f2cb79] border border-[#D49A2A]/40">
-              AM RADIO
+              AM
             </span>
           )}
           {perfFx.stutter && (
@@ -142,10 +144,10 @@ export const OledScreen: React.FC<OledScreenProps> = ({
       </div>
 
       {/* Bottom status line */}
-      <div className="flex items-center justify-between gap-2 font-mono-tech text-[10px]">
+      <div className="flex items-center justify-between gap-2 font-mono-tech text-[9px]">
         <span className="text-[#88a893] truncate">{statusMessage}</span>
         <span className="text-[#dce8df] shrink-0 tabular-nums">
-          STEP {stepLabel}/16
+          {stepLabel}/16
         </span>
       </div>
     </div>

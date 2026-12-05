@@ -120,7 +120,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
     : `${Math.round(normalized * 100)}%`;
 
   return (
-    <div className="flex flex-col items-center gap-1 select-none">
+    <div className="flex flex-col items-center gap-0.5 select-none">
       <div
         role="slider"
         tabIndex={0}
@@ -145,7 +145,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
           }
         }}
         title={`${label}: ${displayText} (rotate clockwise/counter-clockwise, double-tap to reset)`}
-        className={`relative w-14 h-14 sm:w-12 sm:h-12 rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E24E2A] ${
+        className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E24E2A] ${
           dragging ? 'scale-105' : ''
         } transition-transform`}
       >
@@ -164,7 +164,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
 
         {/* Physical knob body */}
         <div
-          className="relative w-10 h-10 sm:w-9 sm:h-9 rounded-full shadow-md border border-[#b5afa4]"
+          className="relative w-7 h-7 sm:w-8 sm:h-8 rounded-full shadow-md border border-[#b5afa4]"
           style={{
             background: 'radial-gradient(circle at 32% 28%, #f7f4ef 0%, #dad5cc 70%, #c6c0b6 100%)',
             boxShadow: dragging
@@ -175,15 +175,17 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
         >
           {/* Indicator notch */}
           <span
-            className="absolute left-1/2 top-1 w-1 h-3 -translate-x-1/2 rounded-full"
+            className="absolute left-1/2 top-0.5 sm:top-1 w-1 h-2.5 rounded-full -translate-x-1/2"
             style={{ backgroundColor: accentColor }}
           />
         </div>
       </div>
 
       <div className="flex flex-col items-center leading-none">
-        <span className="silkscreen">{label}</span>
-        <span className="font-mono-tech text-[10px] text-[#2c2b29] mt-0.5 tabular-nums">
+        <span className="font-mono-tech text-[8px] sm:text-[9px] font-semibold tracking-wider text-[#5c5852] uppercase">
+          {label}
+        </span>
+        <span className="font-mono-tech text-[8px] sm:text-[9px] text-[#2c2b29] mt-0.5 tabular-nums">
           {displayText}
         </span>
       </div>

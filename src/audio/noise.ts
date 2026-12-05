@@ -1,4 +1,4 @@
-export function createWhiteNoiseBuffer(ctx: AudioContext, seconds = 2): AudioBuffer {
+export function createWhiteNoiseBuffer(ctx: BaseAudioContext, seconds = 2): AudioBuffer {
   const length = Math.floor(ctx.sampleRate * seconds);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
@@ -8,7 +8,7 @@ export function createWhiteNoiseBuffer(ctx: AudioContext, seconds = 2): AudioBuf
   return buffer;
 }
 
-export function createVinylCrackleBuffer(ctx: AudioContext, seconds = 6): AudioBuffer {
+export function createVinylCrackleBuffer(ctx: BaseAudioContext, seconds = 6): AudioBuffer {
   const length = Math.floor(ctx.sampleRate * seconds);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
@@ -31,7 +31,7 @@ export function createVinylCrackleBuffer(ctx: AudioContext, seconds = 6): AudioB
   return buffer;
 }
 
-export function createRainBuffer(ctx: AudioContext, seconds = 8): AudioBuffer {
+export function createRainBuffer(ctx: BaseAudioContext, seconds = 8): AudioBuffer {
   const length = Math.floor(ctx.sampleRate * seconds);
   const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
 
@@ -59,6 +59,29 @@ export function createRainBuffer(ctx: AudioContext, seconds = 8): AudioBuffer {
       // Soft droplet modulation
       const drop = Math.random() < 0.0006 ? (Math.random() * 0.25) : 0;
       data[i] = Math.max(-1, Math.min(1, pink + drop));
+    }
+  }
+  return buffer;
+}
+
+export function createReverbImpulse(
+  ctx: BaseAudioContext,
+  seconds = 2.4,
+  decay = 2.6
+): AudioBuffer {
+  const length = Math.floor(ctx.sampleRate * seconds);
+  const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / length;
+      const env = Math.pow(1 - t, decay);
+      const white = Math.random() * 2 - 1;
+      // Gentle warm damping on the reverb tail
+      lp = lp * 0.62 + white * 0.38;
+      data[i] = lp * env;
     }
   }
   return buffer;

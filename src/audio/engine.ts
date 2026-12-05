@@ -2,10 +2,12 @@ import { SCALES, midiToFreq } from '../data/scales';
 import type {
   MasterFxParams,
   PerformanceFxState,
+  SynthVoiceId,
   TapeSnapshot,
 } from '../types/studio';
 import {
   createRainBuffer,
+  createReverbImpulse,
   createVinylCrackleBuffer,
   createWhiteNoiseBuffer,
 } from './noise';
@@ -13,9 +15,11 @@ import {
 type StepCallback = (step: number) => void;
 
 export class TapeAudioEngine {
-  private ctx: AudioContext | null = null;
+  private ctx: BaseAudioContext | null = null;
   private masterGain: GainNode | null = null;
   private busInput: GainNode | null = null;
+  private melodicSend: GainNode | null = null;
+  private echoDelay: DelayNode | null = null;
   private warmthFilter: BiquadFilterNode | null = null;
   private radioFilter: BiquadFilterNode | null = null;
   private wobbleDelay: DelayNode | null = null;
@@ -40,24 +44,72 @@ export class TapeAudioEngine {
     radio: false,
     stutter: false,
   };
+  private autoFx: PerformanceFxState = {
+    tapeStop: false,
+    radio: false,
+    stutter: false,
+  };
+  private appliedRadio = false;
+  private appliedTapeStop = false;
   private tapePitchMultiplier = 1;
 
-  public ensureContext(): AudioContext {
+  public ensureContext(): BaseAudioContext {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+      if ('resume' in this.ctx && this.ctx.state === 'suspended') {
+        void (this.ctx as AudioContext).resume();
       }
       return this.ctx;
     }
 
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
+    this.initGraph(ctx);
+    return ctx;
+  }
+
+  private initGraph(ctx: BaseAudioContext): void {
     this.ctx = ctx;
 
     this.whiteNoiseBuffer = createWhiteNoiseBuffer(ctx, 2);
 
     this.busInput = ctx.createGain();
     this.busInput.gain.value = 0.9;
+
+    // Melodic space send: Stereo Reverb + Dotted-8th Tape Echo (keeps kicks/bass tight & punchy)
+    this.melodicSend = ctx.createGain();
+    this.melodicSend.gain.value = 0.85;
+
+    // 1) Warm Stereo Reverb
+    const reverb = ctx.createConvolver();
+    reverb.buffer = createReverbImpulse(ctx, 2.5, 2.7);
+    const reverbLp = ctx.createBiquadFilter();
+    reverbLp.type = 'lowpass';
+    reverbLp.frequency.value = 3100;
+    const reverbGain = ctx.createGain();
+    reverbGain.gain.value = 0.34;
+
+    this.melodicSend.connect(reverb);
+    reverb.connect(reverbLp);
+    reverbLp.connect(reverbGain);
+    reverbGain.connect(this.busInput);
+
+    // 2) BPM-synced Dotted-8th Tape Echo
+    this.echoDelay = ctx.createDelay(1.2);
+    this.echoDelay.delayTime.value = 0.48;
+    const echoLp = ctx.createBiquadFilter();
+    echoLp.type = 'lowpass';
+    echoLp.frequency.value = 2100;
+    const echoFeedback = ctx.createGain();
+    echoFeedback.gain.value = 0.34;
+    const echoWet = ctx.createGain();
+    echoWet.gain.value = 0.25;
+
+    this.melodicSend.connect(this.echoDelay);
+    this.echoDelay.connect(echoLp);
+    echoLp.connect(echoFeedback);
+    echoFeedback.connect(this.echoDelay);
+    echoLp.connect(echoWet);
+    echoWet.connect(this.busInput);
 
     // Tape wobble (subtle modulated short delay)
     this.wobbleDelay = ctx.createDelay(0.1);
@@ -147,31 +199,40 @@ export class TapeAudioEngine {
     if (this.snapshot) {
       this.applyMasterFx(this.snapshot.fx);
     }
-
-    return ctx;
   }
 
   public syncState(snapshot: TapeSnapshot, perfFx: PerformanceFxState): void {
-    const prevStop = this.perfFx.tapeStop;
-    const prevRadio = this.perfFx.radio;
-
     this.snapshot = snapshot;
     this.perfFx = perfFx;
 
     if (!this.ctx) return;
 
-    this.applyMasterFx(snapshot.fx);
-
-    if (perfFx.radio !== prevRadio && this.radioFilter) {
-      const now = this.ctx.currentTime;
-      this.radioFilter.type = perfFx.radio ? 'bandpass' : 'allpass';
-      this.radioFilter.frequency.setTargetAtTime(perfFx.radio ? 1350 : 1400, now, 0.02);
-      this.radioFilter.Q.setTargetAtTime(perfFx.radio ? 2.6 : 0.7, now, 0.02);
+    // Keep dotted-8th tape echo locked to current BPM
+    if (this.echoDelay && snapshot.bpm > 0) {
+      const dottedEighth = Math.max(0.16, Math.min(0.85, (60 / snapshot.bpm) * 0.75));
+      this.echoDelay.delayTime.setTargetAtTime(dottedEighth, this.ctx.currentTime, 0.06);
     }
 
-    if (perfFx.tapeStop !== prevStop && this.warmthFilter && this.wobbleDelay) {
-      const now = this.ctx.currentTime;
-      if (perfFx.tapeStop) {
+    this.applyMasterFx(snapshot.fx);
+    this.applyPerformanceFilters();
+  }
+
+  private applyPerformanceFilters(): void {
+    if (!this.ctx || !this.snapshot) return;
+    const now = this.ctx.currentTime;
+
+    const radioActive = this.perfFx.radio || this.autoFx.radio;
+    if (radioActive !== this.appliedRadio && this.radioFilter) {
+      this.appliedRadio = radioActive;
+      this.radioFilter.type = radioActive ? 'bandpass' : 'allpass';
+      this.radioFilter.frequency.setTargetAtTime(radioActive ? 1350 : 1400, now, 0.02);
+      this.radioFilter.Q.setTargetAtTime(radioActive ? 2.6 : 0.7, now, 0.02);
+    }
+
+    const stopActive = this.perfFx.tapeStop || this.autoFx.tapeStop;
+    if (stopActive !== this.appliedTapeStop && this.warmthFilter && this.wobbleDelay) {
+      this.appliedTapeStop = stopActive;
+      if (stopActive) {
         this.tapePitchMultiplier = 0.62;
         this.warmthFilter.frequency.cancelScheduledValues(now);
         this.warmthFilter.frequency.setTargetAtTime(340, now, 0.14);
@@ -179,7 +240,7 @@ export class TapeAudioEngine {
       } else {
         this.tapePitchMultiplier = 1;
         this.wobbleDelay.delayTime.setTargetAtTime(0.006, now, 0.08);
-        this.applyMasterFx(snapshot.fx);
+        this.applyMasterFx(this.snapshot.fx);
       }
     }
   }
@@ -188,7 +249,7 @@ export class TapeAudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
-    if (this.warmthFilter && !this.perfFx.tapeStop) {
+    if (this.warmthFilter && !this.appliedTapeStop) {
       // warmth 0 -> 14000 Hz, warmth 1 -> 1150 Hz
       const cutoff = 14000 * Math.pow(0.082, fx.warmth);
       this.warmthFilter.frequency.setTargetAtTime(cutoff, now, 0.03);
@@ -239,6 +300,8 @@ export class TapeAudioEngine {
 
   public stop(): void {
     this.isPlaying = false;
+    this.autoFx = { tapeStop: false, radio: false, stutter: false };
+    this.applyPerformanceFilters();
     if (this.schedulerTimer !== null) {
       window.clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
@@ -256,6 +319,11 @@ export class TapeAudioEngine {
   private scheduler(): void {
     if (!this.ctx || !this.snapshot || !this.isPlaying) return;
 
+    if (this.snapshot.bpm <= 0) {
+      this.nextStepTime = this.ctx.currentTime + 0.05;
+      return;
+    }
+
     const lookahead = 0.1;
     while (this.nextStepTime < this.ctx.currentTime + lookahead) {
       const stepToSchedule = this.currentStep;
@@ -263,6 +331,14 @@ export class TapeAudioEngine {
       const isOffBeat = stepToSchedule % 2 === 1;
       const swingOffset = isOffBeat ? stepDuration * this.snapshot.swing : 0;
       const scheduledTime = this.nextStepTime + swingOffset;
+
+      const recordedFx = this.snapshot.fxSteps?.[stepToSchedule] || null;
+      this.autoFx = {
+        tapeStop: recordedFx === 'tapeStop',
+        radio: recordedFx === 'radio',
+        stutter: recordedFx === 'stutter',
+      };
+      this.applyPerformanceFilters();
 
       this.scheduleStep(stepToSchedule, scheduledTime);
 
@@ -273,8 +349,15 @@ export class TapeAudioEngine {
         }
       }, delayMs);
 
-      if (this.perfFx.stutter) {
-        this.nextStepTime += stepDuration * 0.5;
+      if (this.perfFx.stutter || this.autoFx.stutter) {
+        if (this.perfFx.stutter) {
+          this.nextStepTime += stepDuration * 0.5;
+        } else {
+          // Recorded stutter triggers a crisp double-hit on that step then advances
+          this.scheduleStep(stepToSchedule, scheduledTime + stepDuration * 0.5);
+          this.nextStepTime += stepDuration;
+          this.currentStep = (this.currentStep + 1) % 16;
+        }
       } else {
         this.nextStepTime += stepDuration;
         this.currentStep = (this.currentStep + 1) % 16;
@@ -285,7 +368,7 @@ export class TapeAudioEngine {
   private scheduleStep(step: number, time: number): void {
     if (!this.snapshot || !this.ctx || !this.busInput) return;
 
-    const { pattern, levels, mutes, scale } = this.snapshot;
+    const { pattern, melody, synthLevel, subBass, levels, mutes, scale } = this.snapshot;
 
     if (!mutes.kick && pattern.kick[step] > 0) {
       this.triggerKick(time, levels.kick * (pattern.kick[step] === 2 ? 1.15 : 0.92));
@@ -304,6 +387,18 @@ export class TapeAudioEngine {
       const scaleDef = SCALES[scale];
       const chordMidis = scaleDef.chords[chordIndex];
       this.triggerChord(time, chordMidis, levels.keys);
+      if (subBass && chordMidis.length > 0) {
+        this.triggerSubBass(time, chordMidis[0] - 12, levels.keys * 0.72);
+      }
+    }
+
+    const stepNotes = melody?.[step];
+    const sLevel = typeof synthLevel === 'number' ? synthLevel : 0.85;
+    if (Array.isArray(stepNotes) && stepNotes.length > 0 && sLevel > 0.005) {
+      const layerGain = (0.26 * sLevel) / Math.sqrt(stepNotes.length);
+      stepNotes.forEach((note) => {
+        this.triggerSynthVoice(time, note.midi, note.voice, layerGain);
+      });
     }
   }
 
@@ -395,74 +490,303 @@ export class TapeAudioEngine {
     const chordGain = this.ctx.createGain();
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(2400, time);
-    lp.frequency.exponentialRampToValueAtTime(880, time + 0.65);
+    lp.frequency.setValueAtTime(2600, time);
+    lp.frequency.exponentialRampToValueAtTime(760, time + 1.15);
 
+    // Lush breathing attack & longer atmospheric tail (Cold Smoke pad feel)
     chordGain.gain.setValueAtTime(0.001, time);
-    chordGain.gain.linearRampToValueAtTime(0.24 * level, time + 0.02);
-    chordGain.gain.exponentialRampToValueAtTime(0.001, time + 0.85);
+    chordGain.gain.linearRampToValueAtTime(0.24 * level, time + 0.045);
+    chordGain.gain.exponentialRampToValueAtTime(0.001, time + 1.35);
 
     lp.connect(chordGain);
     chordGain.connect(this.busInput);
+    if (this.melodicSend) {
+      chordGain.connect(this.melodicSend);
+    }
 
     midis.forEach((midi, idx) => {
       if (!this.ctx) return;
       const osc = this.ctx.createOscillator();
-      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
-      const detuneCents = (idx - 2) * 3.5;
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sawtooth';
+      const detuneCents = (idx - 2) * 5.2;
       osc.frequency.setValueAtTime(midiToFreq(midi) * this.tapePitchMultiplier, time);
       osc.detune.setValueAtTime(detuneCents, time);
 
       const voiceGain = this.ctx.createGain();
-      voiceGain.gain.value = 1 / midis.length;
+      voiceGain.gain.value = (idx % 2 === 0 ? 1.0 : 0.45) / midis.length;
 
       osc.connect(voiceGain);
       voiceGain.connect(lp);
       osc.start(time);
-      osc.stop(time + 0.9);
+      osc.stop(time + 1.4);
     });
   }
 
-  public playLiveNote(midi: number): void {
-    const ctx = this.ensureContext();
-    if (!this.busInput) return;
-    const now = ctx.currentTime;
+  private triggerSubBass(time: number, midi: number, level: number): void {
+    if (!this.ctx || !this.busInput) return;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    const freq = Math.max(36, midiToFreq(midi) * this.tapePitchMultiplier);
+    osc.frequency.setValueAtTime(freq, time);
 
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    osc1.type = 'triangle';
-    osc2.type = 'sine';
-
-    const freq = midiToFreq(midi) * this.tapePitchMultiplier;
-    osc1.frequency.setValueAtTime(freq, now);
-    osc2.frequency.setValueAtTime(freq * 2, now);
-    osc1.detune.setValueAtTime(-4, now);
-    osc2.detune.setValueAtTime(5, now);
-
-    const lp = ctx.createBiquadFilter();
+    const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(3200, now);
-    lp.frequency.exponentialRampToValueAtTime(900, now + 0.45);
+    lp.frequency.value = 260;
 
-    const osc2Gain = ctx.createGain();
-    osc2Gain.gain.value = 0.22;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(0.38 * level, time + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.72);
 
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.001, now);
-    env.gain.linearRampToValueAtTime(0.28, now + 0.01);
-    env.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.busInput);
+    osc.start(time);
+    osc.stop(time + 0.75);
+  }
+
+  private triggerSynthVoice(
+    time: number,
+    midi: number,
+    voice: SynthVoiceId,
+    gainScale: number
+  ): void {
+    if (!this.ctx || !this.busInput) return;
+
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const freq = midiToFreq(midi) * this.tapePitchMultiplier;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+
+    const osc2Gain = this.ctx.createGain();
+    const env = this.ctx.createGain();
+
+    if (voice === 'bell') {
+      osc1.type = 'sine';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(freq, time);
+      osc2.frequency.setValueAtTime(freq * 3, time);
+      osc2Gain.gain.value = 0.14;
+      lp.frequency.setValueAtTime(4200, time);
+      lp.frequency.exponentialRampToValueAtTime(1200, time + 0.55);
+      env.gain.setValueAtTime(0.001, time);
+      env.gain.linearRampToValueAtTime(gainScale * 0.95, time + 0.006);
+      env.gain.exponentialRampToValueAtTime(0.001, time + 0.75);
+    } else if (voice === 'lead') {
+      osc1.type = 'sawtooth';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(freq, time);
+      osc2.frequency.setValueAtTime(freq * 0.5, time);
+      osc1.detune.setValueAtTime(-6, time);
+      osc2.detune.setValueAtTime(6, time);
+      osc2Gain.gain.value = 0.35;
+      lp.frequency.setValueAtTime(2400, time);
+      lp.frequency.exponentialRampToValueAtTime(680, time + 0.38);
+      lp.Q.value = 2.2;
+      env.gain.setValueAtTime(0.001, time);
+      env.gain.linearRampToValueAtTime(gainScale * 0.85, time + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.001, time + 0.52);
+    } else if (voice === 'organ') {
+      osc1.type = 'sine';
+      osc2.type = 'sine';
+      osc1.frequency.setValueAtTime(freq, time);
+      osc2.frequency.setValueAtTime(freq * 2, time);
+      osc2Gain.gain.value = 0.55;
+      lp.frequency.setValueAtTime(2900, time);
+      env.gain.setValueAtTime(0.001, time);
+      env.gain.linearRampToValueAtTime(gainScale * 0.9, time + 0.012);
+      env.gain.setValueAtTime(gainScale * 0.82, time + 0.32);
+      env.gain.exponentialRampToValueAtTime(0.001, time + 0.62);
+    } else if (voice === 'pluck') {
+      osc1.type = 'triangle';
+      osc2.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(freq, time);
+      osc2.frequency.setValueAtTime(freq * 1.005, time);
+      osc2Gain.gain.value = 0.25;
+      lp.frequency.setValueAtTime(4800, time);
+      lp.frequency.exponentialRampToValueAtTime(420, time + 0.16);
+      env.gain.setValueAtTime(0.001, time);
+      env.gain.linearRampToValueAtTime(gainScale * 1.05, time + 0.004);
+      env.gain.exponentialRampToValueAtTime(0.001, time + 0.28);
+    } else if (voice === '8bit') {
+      osc1.type = 'square';
+      osc2.type = 'square';
+      osc1.frequency.setValueAtTime(freq, time);
+      osc2.frequency.setValueAtTime(freq * 0.5, time);
+      osc2Gain.gain.value = 0.25;
+      lp.frequency.setValueAtTime(4200, time);
+      env.gain.setValueAtTime(0.001, time);
+      env.gain.linearRampToValueAtTime(gainScale * 0.62, time + 0.003);
+      env.gain.exponentialRampToValueAtTime(0.001, time + 0.34);
+    } else {
+      // rhodes
+      osc1.type = 'triangle';
+      osc2.type = 'sine';
+      osc1.frequency.setValueAtTime(freq, time);
+      osc2.frequency.setValueAtTime(freq * 2, time);
+      osc1.detune.setValueAtTime(-4, time);
+      osc2.detune.setValueAtTime(5, time);
+      osc2Gain.gain.value = 0.22;
+      lp.frequency.setValueAtTime(3200, time);
+      lp.frequency.exponentialRampToValueAtTime(900, time + 0.45);
+      env.gain.setValueAtTime(0.001, time);
+      env.gain.linearRampToValueAtTime(gainScale, time + 0.01);
+      env.gain.exponentialRampToValueAtTime(0.001, time + 0.65);
+    }
 
     osc1.connect(lp);
     osc2.connect(osc2Gain);
     osc2Gain.connect(lp);
     lp.connect(env);
     env.connect(this.busInput);
+    if (this.melodicSend) {
+      env.connect(this.melodicSend);
+    }
 
-    osc1.start(now);
-    osc2.start(now);
-    osc1.stop(now + 0.68);
-    osc2.stop(now + 0.68);
+    osc1.start(time);
+    osc2.start(time);
+    osc1.stop(time + 0.78);
+    osc2.stop(time + 0.78);
   }
+
+  public playLiveNote(midi: number, voice?: SynthVoiceId): void {
+    const ctx = this.ensureContext();
+    const chosenVoice = voice || this.snapshot?.synthVoice || 'rhodes';
+    const sLevel = typeof this.snapshot?.synthLevel === 'number' ? this.snapshot.synthLevel : 0.85;
+    if (sLevel <= 0.005) return;
+    this.triggerSynthVoice(ctx.currentTime, midi, chosenVoice, 0.28 * sLevel);
+  }
+
+  public async renderOfflineWav(snapshot: TapeSnapshot, loops = 4): Promise<Blob> {
+    const sampleRate = 44100;
+    const bpm = Math.max(40, snapshot.bpm || 84);
+    const stepDuration = 60 / bpm / 4;
+    const totalSteps = loops * 16;
+    const musicDuration = totalSteps * stepDuration;
+    const tailSeconds = 1.6;
+    const totalDuration = musicDuration + tailSeconds;
+
+    const offlineCtx = new OfflineAudioContext(
+      2,
+      Math.ceil(totalDuration * sampleRate),
+      sampleRate
+    );
+
+    this.snapshot = snapshot;
+    this.isPlaying = true;
+    this.initGraph(offlineCtx);
+
+    if (this.echoDelay) {
+      const dottedEighth = Math.max(0.16, Math.min(0.85, (60 / bpm) * 0.75));
+      this.echoDelay.delayTime.setValueAtTime(dottedEighth, 0);
+    }
+    if (this.warmthFilter) {
+      const cutoff = 14000 * Math.pow(0.082, snapshot.fx.warmth);
+      this.warmthFilter.frequency.setValueAtTime(cutoff, 0);
+    }
+    if (this.wobbleGain) {
+      this.wobbleGain.gain.setValueAtTime(snapshot.fx.wobble * 0.0032, 0);
+    }
+    if (this.dustGain) {
+      const dustVal = snapshot.fx.dust * 0.34;
+      this.dustGain.gain.setValueAtTime(dustVal, 0);
+      this.dustGain.gain.setValueAtTime(dustVal, musicDuration);
+      this.dustGain.gain.linearRampToValueAtTime(0, musicDuration + 0.45);
+    }
+    if (this.rainGain) {
+      const rainVal = snapshot.fx.rain * 0.42;
+      this.rainGain.gain.setValueAtTime(rainVal, 0);
+      this.rainGain.gain.setValueAtTime(rainVal, musicDuration);
+      this.rainGain.gain.linearRampToValueAtTime(0, musicDuration + 0.55);
+    }
+    if (this.masterGain) {
+      this.masterGain.gain.setValueAtTime(snapshot.fx.volume * 0.92, 0);
+    }
+
+    for (let i = 0; i < totalSteps; i++) {
+      const step = i % 16;
+      const isOffBeat = step % 2 === 1;
+      const swingOffset = isOffBeat ? stepDuration * snapshot.swing : 0;
+      const time = 0.02 + i * stepDuration + swingOffset;
+
+      const recordedFx = snapshot.fxSteps?.[step] || null;
+      this.tapePitchMultiplier = recordedFx === 'tapeStop' ? 0.62 : 1;
+
+      if (this.radioFilter) {
+        if (recordedFx === 'radio') {
+          this.radioFilter.type = 'bandpass';
+          this.radioFilter.frequency.setValueAtTime(1350, time);
+          this.radioFilter.Q.setValueAtTime(2.6, time);
+        } else {
+          this.radioFilter.type = 'allpass';
+          this.radioFilter.frequency.setValueAtTime(1400, time);
+          this.radioFilter.Q.setValueAtTime(0.7, time);
+        }
+      }
+
+      this.scheduleStep(step, time);
+      if (recordedFx === 'stutter') {
+        this.scheduleStep(step, time + stepDuration * 0.5);
+      }
+    }
+
+    const renderedBuffer = await offlineCtx.startRendering();
+    return encodeAudioBufferToWav(renderedBuffer);
+  }
+}
+
+function encodeAudioBufferToWav(buffer: AudioBuffer): Blob {
+  const numChannels = buffer.numberOfChannels;
+  const sampleRate = buffer.sampleRate;
+  const numFrames = buffer.length;
+  const bytesPerSample = 2;
+  const blockAlign = numChannels * bytesPerSample;
+  const dataSize = numFrames * blockAlign;
+  const arrayBuffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(arrayBuffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true); // 16-bit
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  const channels: Float32Array[] = [];
+  for (let ch = 0; ch < numChannels; ch++) {
+    channels.push(buffer.getChannelData(ch));
+  }
+
+  let offset = 44;
+  for (let i = 0; i < numFrames; i++) {
+    for (let ch = 0; ch < numChannels; ch++) {
+      const sample = Math.max(-1, Math.min(1, channels[ch][i]));
+      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      offset += 2;
+    }
+  }
+
+  return new Blob([arrayBuffer], { type: 'audio/wav' });
+}
+
+export async function renderTapeToWav(snapshot: TapeSnapshot, loops = 4): Promise<Blob> {
+  const offlineEngine = new TapeAudioEngine();
+  return offlineEngine.renderOfflineWav(snapshot, loops);
 }
 
 export const audioEngine = new TapeAudioEngine();

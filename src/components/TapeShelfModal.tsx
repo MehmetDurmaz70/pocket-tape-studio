@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { renderTapeToWav } from '../audio/engine';
 import { decodeTapeCode, encodeTapeCode } from '../state/studioReducer';
 import type { TapeSnapshot } from '../types/studio';
 
@@ -24,8 +25,31 @@ export const TapeShelfModal: React.FC<TapeShelfModalProps> = ({
   const [importText, setImportText] = useState('');
   const [copyDone, setCopyDone] = useState(false);
   const [importError, setImportError] = useState('');
+  const [exportingId, setExportingId] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const handleDownloadWav = async (tape: TapeSnapshot, key: string) => {
+    if (exportingId) return;
+    setExportingId(key);
+    try {
+      const wavBlob = await renderTapeToWav(tape, 4);
+      const url = URL.createObjectURL(wavBlob);
+      const safeName = (tape.name || 'pt01-tape')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeName || 'pt01-tape'}-${tape.bpm}bpm.wav`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } finally {
+      setExportingId(null);
+    }
+  };
 
   const handleCopyCode = async () => {
     const code = encodeTapeCode(currentTape);
@@ -77,7 +101,7 @@ export const TapeShelfModal: React.FC<TapeShelfModalProps> = ({
           </button>
         </div>
 
-        {/* Save current + Copy share code */}
+        {/* Save current + Export WAV + Copy share code */}
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -88,10 +112,18 @@ export const TapeShelfModal: React.FC<TapeShelfModalProps> = ({
           </button>
           <button
             type="button"
+            disabled={exportingId !== null}
+            onClick={() => void handleDownloadWav(currentTape, '__current__')}
+            className="hw-btn rounded-md py-2 px-3 bg-[#3D6B82] hover:bg-[#31586b] disabled:opacity-50 text-white border border-[#2a4c5d] font-mono-tech text-xs font-semibold tracking-wider cursor-pointer"
+          >
+            {exportingId === '__current__' ? 'RENDERING...' : 'EXPORT WAV'}
+          </button>
+          <button
+            type="button"
             onClick={handleCopyCode}
             className="hw-btn rounded-md py-2 px-3 bg-[#2c2b29] hover:bg-[#3a3835] text-[#f0ece5] border border-[#191817] font-mono-tech text-xs font-semibold tracking-wider cursor-pointer"
           >
-            {copyDone ? 'COPIED CODE' : 'COPY SHARE CODE'}
+            {copyDone ? 'COPIED CODE' : 'COPY CODE'}
           </button>
         </div>
 
@@ -118,6 +150,15 @@ export const TapeShelfModal: React.FC<TapeShelfModalProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={exportingId !== null}
+                      onClick={() => void handleDownloadWav(tape, tape.id)}
+                      title="Download 4-bar stereo WAV audio file"
+                      className="hw-btn px-2 py-1 rounded bg-[#2c2b29] hover:bg-[#3c3a37] disabled:opacity-50 text-[#f3efe8] border border-[#191817] font-mono-tech text-[10px] font-semibold cursor-pointer"
+                    >
+                      {exportingId === tape.id ? '...' : 'WAV'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

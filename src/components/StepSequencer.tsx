@@ -13,10 +13,12 @@ interface StepSequencerProps {
   levels: TrackLevels;
   mutes: TrackMutes;
   scale: ScaleId;
+  subBass: boolean;
   currentStep: number;
   onToggleStep: (track: TrackId, step: number, cycleMode?: boolean) => void;
   onToggleMute: (track: TrackId) => void;
   onLevelChange: (track: TrackId, level: number) => void;
+  onToggleSubBass: () => void;
 }
 
 const TRACK_META: {
@@ -68,20 +70,36 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
   levels,
   mutes,
   scale,
+  subBass,
   currentStep,
   onToggleStep,
   onToggleMute,
   onLevelChange,
+  onToggleSubBass,
 }) => {
   const [cycleTapMode, setCycleTapMode] = useState(false);
   const chordNames = SCALES[scale].chordNames;
 
   return (
-    <div className="recessed-panel rounded-lg p-2.5 sm:p-3 border border-[#cbc5bb]">
-      {/* Top bar: title + mobile tap-mode toggle */}
-      <div className="flex flex-col md:flex-row md:items-center gap-2 md:gap-3 mb-2">
-        <div className="flex items-center justify-between md:w-[126px] shrink-0 gap-2">
-          <span className="silkscreen">4-TRACK SEQ</span>
+    <div className="recessed-panel rounded-lg p-2 sm:p-2.5 border border-[#cbc5bb]">
+      {/* Top bar: title + sub-bass + mobile tap-mode toggle */}
+      <div className="flex flex-col md:flex-row md:items-center gap-1 md:gap-3 mb-1.5">
+        <div className="flex items-center justify-between md:w-[126px] shrink-0 gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="silkscreen">SEQ</span>
+            <button
+              type="button"
+              onClick={onToggleSubBass}
+              title="Toggle warm auto sub-bass following chord roots"
+              className={`hw-btn px-1.5 py-0.5 rounded text-[8px] font-mono-tech font-semibold border cursor-pointer ${
+                subBass
+                  ? 'bg-[#2b2a28] text-[#9be4b4] border-[#181716] hw-btn-pressed'
+                  : 'bg-[#ebe7df] text-[#6d6860] border-[#c4beb3]'
+              }`}
+            >
+              BASS
+            </button>
+          </div>
           <span className="hidden md:inline font-mono-tech text-[9px] text-[#7c766d]">
             LVL
           </span>
@@ -131,13 +149,13 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
       </div>
 
       {/* Track rows */}
-      <div className="flex flex-col gap-2.5 md:gap-2">
+      <div className="flex flex-col gap-1.5">
         {TRACK_META.map((track) => {
           const isMuted = mutes[track.id];
           return (
             <div
               key={track.id}
-              className="flex flex-col md:flex-row md:items-center gap-1 md:gap-3"
+              className="flex flex-col md:flex-row md:items-center gap-0.5 md:gap-3"
             >
               {/* Track controls */}
               <div
@@ -148,7 +166,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                   <button
                     type="button"
                     onClick={() => onToggleMute(track.id)}
-                    className={`w-6 h-6 rounded text-[9px] font-mono-tech font-semibold border cursor-pointer transition-colors ${
+                    className={`w-5 h-5 md:w-6 md:h-6 rounded text-[8px] md:text-[9px] font-mono-tech font-semibold border cursor-pointer transition-colors ${
                       isMuted
                         ? 'bg-[#2b2a28] text-[#E24E2A] border-[#181716]'
                         : 'bg-[#eae6df] text-[#4e4a44] border-[#c2bcb2] hover:bg-[#e1dcd3]'
@@ -159,7 +177,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                   </button>
 
                   <span
-                    className={`font-mono-tech text-[10px] font-semibold w-10 tracking-wider ${
+                    className={`font-mono-tech text-[9px] md:text-[10px] font-semibold w-10 tracking-wider ${
                       isMuted ? 'text-[#9a948a] line-through' : 'text-[#2b2a28]'
                     }`}
                   >
@@ -175,7 +193,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                   value={levels[track.id]}
                   onChange={(e) => onLevelChange(track.id, parseFloat(e.target.value))}
                   aria-label={`${track.label} volume`}
-                  className="track-slider w-24 md:w-12"
+                  className="track-slider w-20 md:w-12"
                 />
               </div>
 
@@ -211,7 +229,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                         onToggleStep(track.id, step, true);
                       }}
                       title={tooltip}
-                      className={`step-pad h-8 rounded-[3px] sm:rounded-[4px] border font-mono-tech text-[8px] sm:text-[10px] font-semibold flex items-center justify-center cursor-pointer px-0 ${
+                      className={`step-pad h-6 sm:h-7 rounded-[3px] sm:rounded-[4px] border font-mono-tech text-[8px] sm:text-[10px] font-semibold flex items-center justify-center cursor-pointer px-0 ${
                         step > 0 && isBeatStart ? 'ml-[1px] sm:ml-0.5' : ''
                       } ${
                         isActive
