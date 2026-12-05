@@ -99,6 +99,11 @@ export const MonitorDeck: React.FC<MonitorDeckProps> = ({
     ? ytRate
     : Number(rawRate.toFixed(2));
 
+  const isMobileDevice =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches ||
+      /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -495,14 +500,14 @@ export const MonitorDeck: React.FC<MonitorDeckProps> = ({
           <iframe
             ref={iframeRef}
             data-game-iframe="cold-smoke"
-            src="/games/cold-smoke.html"
+            src={isMobileDevice ? '/games/cold-smoke.html?quality=2' : '/games/cold-smoke.html'}
             title="Cold Smoke Downhill Ski"
             onLoad={() => {
               postGameVolume(gameSoundVol);
               focusGameIframe();
             }}
             className={
-              isFullscreen || isNativeFs
+              isFullscreen || isNativeFs || isMobileDevice
                 ? 'w-full h-full border-0 block bg-[#05080d]'
                 : 'w-[200%] h-[200%] origin-top-left scale-50 border-0 block bg-[#05080d]'
             }

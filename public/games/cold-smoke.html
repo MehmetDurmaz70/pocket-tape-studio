@@ -1084,7 +1084,7 @@ const Quality = (() => {
   const LEVELS = [
     { name: '高', maxDpr: 2, maxPx: 3.4e6, floor: 0.75, shadow: 2048, blur: true, dust: 1, glitter: 1, far: 460, bloom: 6, grain: 1, wind: 1, shLv: 2, patch: 0, tsh: 0, tmip: 1 },
     { name: '均衡', maxDpr: 1.25, maxPx: 1.2e6, floor: 0.75, shadow: 1536, blur: true, dust: 0.75, glitter: 0.7, far: 460, bloom: 6, grain: 0.75, wind: 1, shLv: 2, patch: 1, tsh: 0, tmip: 2 },
-    { name: '流畅', maxDpr: 1, maxPx: 0.7e6, floor: 0.6, shadow: 1024, blur: false, dust: 0.5, glitter: 0.45, far: 380, bloom: 5, grain: 0.5, wind: 0.5, shLv: 1, patch: 1, tsh: 1, tmip: 2 },
+    { name: '流畅', maxDpr: 0.85, maxPx: 0.42e6, floor: 0.5, shadow: 512, blur: false, dust: 0.25, glitter: 0.2, far: 280, bloom: 2, grain: 0.3, wind: 0.3, shLv: 1, patch: 1, tsh: 1, tmip: 2 },
   ];
   // (Variants 'qtier', 2026-11-19: a level used to change only pixels, and on a phone most of a frame does not scale with pixels: the
   // terrain's vertices, the shadow pass, the particles. b gives each level a say over those too: grain how many of the spray's grains are
@@ -1103,7 +1103,7 @@ const Quality = (() => {
   const newer = () => typeof Variants === 'undefined' || Variants.val.qtier !== 'a';
   Q.k = name => (newer() ? LEVELS[Q.tier][name] : name in OLD ? OLD[name] : LEVELS[Q.tier][name]) * (newer() && name in LITEK ? LITE[Q.lite] : 1);
   const LITEK = { grain: 1, wind: 1, dust: 1, glitter: 1 };
-  Q.floor = () => (newer() && Q.tier === 2 ? 0.7 : LEVELS[Q.tier].floor);
+  Q.floor = () => LEVELS[Q.tier].floor;
   Q.setLite = n => { n = clamp(n | 0, 0, LITE.length - 1); if (n === Q.lite) return false; Q.lite = n; return true; };
   const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const put = k => v => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { } if (Q.keep) Q.keep(k, v == null ? '' : v); };
@@ -1120,20 +1120,7 @@ const Quality = (() => {
   }
   Q.classify = function (name, phone) {
     if (!phone) return [0, 'computer'];
-    const s = name.toLowerCase(); let m;
-    if ((m = /adreno[^0-9]*(\d{3})/.exec(s))) {
-      const n = +m[1];
-      if (n >= 800 || (n >= 725 && n < 800) || (n >= 650 && n < 700)) return [0, 'adreno ' + n];
-      if (n >= 616) return [1, 'adreno ' + n];
-      return [2, 'adreno ' + n];
-    }
-    if (/immortalis|mali-g(7[1-9]0|9\d\d)/.test(s)) return [0, 'mali high'];
-    if (/mali-g(78|77|68|610|615|620|625)/.test(s)) return [1, 'mali mid'];
-    if (/mali|powervr|img |ge8|bxm/.test(s)) return [2, 'mali/powervr low'];
-    if (/xclipse 9\d\d/.test(s)) return [0, 'xclipse'];
-    if (/maleoon|xclipse/.test(s)) return [1, 'mid'];
-    if (/apple/.test(s)) return [0, 'apple'];
-    return [1, 'unknown phone'];
+    return [2, 'mobile smooth'];
   }
 
   // before anything is built: the pick, the level an automatic device settled at, or the guess
@@ -1274,7 +1261,7 @@ const Par = (() => {
 // Where there is no IndexedDB, or it is slow to answer, or it fails, the start goes on as if there were no store (Variants 'bcache' a: off).
 // (BUILD: put in by build.js and tools/build-xhs.js, a hash of the whole script; left as it is, as in the iOS app's own build, no store)
 const BootCache = (() => {
-  const C = { BUILD: '8bc2a7edb167a845', rec: null, key: null, on: false, p: null, ms: 0 };
+  const C = { BUILD: '7661e5f7fc9df777', rec: null, key: null, on: false, p: null, ms: 0 };
   if (self.CS_WORKER) return C;
   Variants.def('bcache', '开机缓存', [['a', '每次重算'], ['b', '第二次读上次的']], 'b');
   const NAME = 'cold-smoke-boot', STORE = 'b', ID = 'boot';
